@@ -40,13 +40,32 @@ jobs:
         working-directory: app
         run: |
           M=android/app/src/main/AndroidManifest.xml
-          sed -i 's/<activity /<activity android:screenOrientation="sensorLandscape" /' "$M"
-          grep -n screenOrientation "$M"
+          sed -E -i 's/<activity( |$)/<activity android:screenOrientation="sensorLandscape"\1/' "$M"
+          grep -n -B1 -A1 screenOrientation "$M" || { echo "Landscape patch failed"; cat "$M"; exit 1; }
           npx cap sync android
+      - name: Set increasing version code
+        working-directory: app
+        run: |
+          F=android/app/build.gradle
+          sed -E -i "s/versionCode [0-9]+/versionCode ${{ github.run_number }}/" "$F"
+          grep -n versionCode "$F"
       - name: Build installable APK
         working-directory: app/android
         run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
-      - run: cp app/android/app/build/outputs/apk/debug/app-debug.apk WOHRLD.apk
+      - name: Sign APK with permanent key
+        env:
+          KS: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          APK=app/android/app/build/outputs/apk/debug/app-debug.apk
+          if [ -z "$KS" ]; then
+            echo "::warning::No KEYSTORE_BASE64 secret, using temporary key (updating will need uninstall)"
+            cp "$APK" WOHRLD.apk; exit 0
+          fi
+          echo "$KS" | base64 -d > wohrld.jks
+          AS=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -n1)
+          "$AS" sign --ks wohrld.jks --ks-pass pass:wohrld-key-2026 --ks-key-alias wohrld --key-pass pass:wohrld-key-2026 --out WOHRLD.apk "$APK"
+          "$AS" verify WOHRLD.apk
+          rm wohrld.jks
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag }}
