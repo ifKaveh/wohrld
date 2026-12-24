@@ -76,3 +76,31 @@ jobs:
           name: WOHRLD ${{ inputs.tag }}
           files: WOHRLD.apk
           fail_on_unmatched_files: true
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Unzip project
+        shell: bash
+        run: |
+          mkdir -p proj && unzip -q -o "$(ls *.zip | head -n1)" -d proj
+          M=$(find proj -path '*/desktop/main.js' | head -n1)
+          if [ -z "$M" ]; then echo "desktop/main.js not found inside zip"; exit 1; fi
+          D=$(dirname "$M")
+          cp -r "$D" win && cp -r "$D/../www" win/www && cp win/app.json win/package.json
+      - name: Build Windows exe
+        working-directory: win
+        shell: bash
+        run: |
+          npm install
+          npx electron-builder --win portable --publish never
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          files: win/dist/WOHRLD.exe
+          fail_on_unmatched_files: true
